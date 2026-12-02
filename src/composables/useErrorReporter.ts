@@ -16,10 +16,13 @@ export interface ReportContext {
   context?: string;
   payload?: unknown;
   title?: string;
+  /** Pre-fills the gateway form's required "Problem Description" field —
+   *  otherwise left for the reporter to type by hand. */
+  description?: string;
 }
 
 export function useErrorReporter() {
-  function openReport({ error, context, payload, title }: ReportContext = {}): void {
+  function openReport({ error, context, payload, title, description }: ReportContext = {}): void {
     const authStore = useAuthStore();
     const lines: string[] = [title ? `[SBIC Consignment - Food] ${title}` : '[SBIC Consignment - Food] Bug Report'];
     lines.push(`Time     : ${new Date().toISOString()}`);
@@ -46,6 +49,7 @@ export function useErrorReporter() {
       const payloadObj = { screen, ...(typeof payload === 'object' ? (payload as object) : { data: payload }) };
       url.searchParams.set('payload', JSON.stringify(payloadObj));
     }
+    if (description) url.searchParams.set('description', description);
     window.open(url.toString(), '_blank');
   }
 

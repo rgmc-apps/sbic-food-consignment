@@ -221,6 +221,10 @@
                   {{ u.code }}{{ u.description ? ` — ${u.description}` : '' }}
                 </ion-select-option>
               </ion-select>
+              <button type="button" class="report-uom-btn" @click="reportWrongUom">
+                <ion-icon :icon="flagOutline" />
+                Report Wrong UOM
+              </button>
             </ion-item>
 
             <ion-item lines="none" class="detail-field">
@@ -273,11 +277,11 @@ import { ref, computed, watch, onUnmounted } from 'vue';
 import {
   IonPage, IonHeader, IonToolbar, IonTitle, IonButtons, IonButton, IonIcon, IonSearchbar,
   IonContent, IonList, IonItem, IonLabel, IonSpinner, IonCard, IonCardHeader, IonCardSubtitle,
-  IonCardTitle, IonCardContent, IonInput, IonSelect, IonSelectOption, modalController,
+  IonCardTitle, IonCardContent, IonInput, IonSelect, IonSelectOption, modalController, alertController,
 } from '@ionic/vue';
 import {
   closeOutline, chevronBackOutline, chevronForwardOutline, searchOutline, removeOutline, addOutline,
-  barcodeOutline, listOutline, checkmarkCircleOutline, refreshOutline, alertCircleOutline,
+  barcodeOutline, listOutline, checkmarkCircleOutline, refreshOutline, alertCircleOutline, flagOutline,
 } from 'ionicons/icons';
 import { ApiService } from '@/services/api.service';
 import { ItemCatalogService } from '@/services/item-catalog.service';
@@ -286,13 +290,16 @@ import { useSessionStore } from '@/stores/session.store';
 import { useSettingsStore } from '@/stores/settings.store';
 import { formatDate, formatCurrency, isExpiringSoon, addShelfLifeMonths } from '@/utils/format';
 import { describeCameraError, watchCameraPermission, reportCameraError } from '@/composables/useCameraTroubleshoot';
+import { useErrorReporter } from '@/composables/useErrorReporter';
 import type { Item, ItemLot, ItemUnitOfMeasure, Page } from '@/types';
+import { ITEM_DEFAULT_UOM } from '@/data/itemDefaultUom';
 
 const props = defineProps<{ startInScanner?: boolean }>();
 
 const authStore = useAuthStore();
 const sessionStore = useSessionStore();
 const settingsStore = useSettingsStore();
+const { openReport } = useErrorReporter();
 
 const PAGE_SIZE = 25;
 // Lots per item are a small, bounded set in practice (a handful of open batches),
@@ -768,11 +775,14 @@ async function pickItem(item: Item, preferredUomCode?: string): Promise<void> {
     const retained = priorLine && uomList.some((u) => u.code === priorLine.unitOfMeasureCode)
       ? priorLine.unitOfMeasureCode
       : undefined;
-    // Absent a barcode- or order-specific override, default to "Piece" (PCS)
-    // rather than the item's base UOM — most items are sold/counted by the
-    // piece on this screen, so that's the UOM users expect to see selected.
+    // Absent a barcode- or order-specific override, default to the UOM the
+    // business has designated for this item (BC UOM 12022026.xlsx), falling
+    // back to "Piece" (PCS) — most items are sold/counted by the piece on
+    // this screen — then the item's base UOM, for any item not in that list.
+    const designated = ITEM_DEFAULT_UOM[item.number];
+    const designatedUom = designated && uomList.some((u) => u.code === designated) ? designated : undefined;
     const pcsUom = uomList.find((u) => u.code.toUpperCase() === 'PCS' || u.description?.toUpperCase() === 'PIECE');
-    unitOfMeasureCode.value = preferred || retained || pcsUom?.code || item.baseUnitOfMeasureCode || uomList[0]?.code || '';
+    unitOfMeasureCode.value = preferred || retained || designatedUom || pcsUom?.code || item.baseUnitOfMeasureCode || uomList[0]?.code || '';
   } catch {
     lots.value = [];
     uomOptions.value = [];
@@ -837,6 +847,53 @@ async function confirmAdd(): Promise<void> {
     availableQuantity: availableQuantity.value,
     qtyPerUnitOfMeasure: selectedUom?.qtyPerUnitOfMeasure ?? 1,
   }, 'added');
+}
+
+// Asks for the UOM this item *should* default to before opening the
+// report — without it, the gateway ticket would say what's wrong but not
+// what to fix it to, leaving IT to chase the reporter for that detail.
+// Resolves null on Cancel.
+async function promptExpectedUom(): Promise<string | null> {
+  return new Promise((resolve) => {
+    void alertController.create({
+      header: 'Report Wrong UOM',
+      message: 'What should the default Unit of Measure be for this item?',
+      inputs: [{ name: 'expectedUom', type: 'text', placeholder: 'e.g. PC/S' }],
+      buttons: [
+        { text: 'Cancel', role: 'cancel', handler: () => resolve(null) },
+        {
+          text: 'Report',
+          handler: (data: { expectedUom?: string }) => {
+            const value = (data.expectedUom ?? '').trim();
+            if (!value) return false; // keep the alert open rather than report a blank UOM
+            resolve(value.toUpperCase());
+            return true;
+          },
+        },
+      ],
+    }).then((alert) => alert.present());
+  });
+}
+
+async function reportWrongUom(): Promise<void> {
+  const item = selectedItem.value;
+  if (!item) return;
+  const expectedUom = await promptExpectedUom();
+  if (!expectedUom) return;
+  const selected = uomOptions.value.find((u) => u.code === unitOfMeasureCode.value);
+  openReport({
+    title: 'Wrong default UOM reported',
+    context: `Item ${item.number} (${item.description ?? ''}) defaulted to UOM "${unitOfMeasureCode.value || '(none)'}" on the Add Item screen — expected "${expectedUom}" — reported as wrong.`,
+    description: `The "${unitOfMeasureCode.value || '(none)'}" Unit of Measure shown by default for item ${item.number} (${item.description ?? ''}) is wrong. It should default to "${expectedUom}". Please correct the default UOM for this item.`,
+    payload: {
+      itemNumber: item.number,
+      itemDescription: item.description,
+      selectedUomCode: unitOfMeasureCode.value,
+      selectedUomDescription: selected?.description,
+      expectedUomCode: expectedUom,
+      availableUomCodes: uomOptions.value.map((u) => u.code),
+    },
+  });
 }
 
 function handleClose(): void {
@@ -941,6 +998,25 @@ function handleClose(): void {
   color: var(--ion-color-danger);
   font-size: var(--text-sm);
   padding: 0 4px;
+}
+
+.report-uom-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  margin: 6px 0 0;
+  border: none;
+  background: transparent;
+  color: var(--app-blue);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.report-uom-btn ion-icon {
+  font-size: 14px;
 }
 
 .add-btn {

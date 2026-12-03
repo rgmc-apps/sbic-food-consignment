@@ -216,11 +216,12 @@
 
             <ion-item lines="none" class="detail-field">
               <ion-label position="stacked">Unit of Measure</ion-label>
-              <ion-select v-model="unitOfMeasureCode" interface="action-sheet" placeholder="Select UOM">
+              <ion-select v-model="unitOfMeasureCode" interface="action-sheet" placeholder="Select UOM" :disabled="uomLocked">
                 <ion-select-option v-for="u in uomOptions" :key="u.code" :value="u.code">
                   {{ u.code }}{{ u.description ? ` — ${u.description}` : '' }}
                 </ion-select-option>
               </ion-select>
+              <p v-if="uomLocked" class="detail-hint">Set by the business — report it if this is wrong.</p>
               <button type="button" class="report-uom-btn" @click="reportWrongUom">
                 <ion-icon :icon="flagOutline" />
                 Report Wrong UOM
@@ -699,6 +700,11 @@ const lots = ref<ItemLot[]>([]);
 const uomOptions = ref<ItemUnitOfMeasure[]>([]);
 const quantity = ref(1);
 const unitOfMeasureCode = ref('');
+// Locked whenever the business-designated UOM (BC UOM 12022026.xlsx) wins the
+// priority chain below, so users can't silently pick a different UOM than
+// the one the business specified. Reporting it wrong (reportWrongUom) is the
+// only way to unlock it, so this order can still go out with the correct one.
+const uomLocked = ref(false);
 // Index into `lots` (already oldest-expiration-first from the backend) — the
 // lot the line will actually be drawn from. Defaults to 0 (earliest expiry,
 // FEFO) and only exposed as a picker when more than one lot is open.
@@ -783,6 +789,7 @@ async function pickItem(item: Item, preferredUomCode?: string): Promise<void> {
     const designatedUom = designated && uomList.some((u) => u.code === designated) ? designated : undefined;
     const pcsUom = uomList.find((u) => u.code.toUpperCase() === 'PCS' || u.description?.toUpperCase() === 'PIECE');
     unitOfMeasureCode.value = preferred || retained || designatedUom || pcsUom?.code || item.baseUnitOfMeasureCode || uomList[0]?.code || '';
+    uomLocked.value = !preferred && !retained && !!designatedUom;
   } catch {
     lots.value = [];
     uomOptions.value = [];
@@ -894,6 +901,7 @@ async function reportWrongUom(): Promise<void> {
       availableUomCodes: uomOptions.value.map((u) => u.code),
     },
   });
+  uomLocked.value = false;
 }
 
 function handleClose(): void {

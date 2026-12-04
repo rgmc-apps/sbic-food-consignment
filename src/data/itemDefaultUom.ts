@@ -1,4 +1,4 @@
-// Sourced from BC UOM 12022026.xlsx (uom sheet) - each item's authoritative default
+// Sourced from BC UOM 12042026.xlsx (uom sheet) - each item's authoritative default
 // Unit of Measure Code, as provided by the business/BC team.
 export const ITEM_DEFAULT_UOM: Record<string, string> = {
   "AE01AJ02": "PC/S",
@@ -58,7 +58,7 @@ export const ITEM_DEFAULT_UOM: Record<string, string> = {
   "MU01BR01": "PC/S",
   "MU01CH01": "PC/S",
   "MU01CH03": "PC/S",
-  "MU01EM01": "PC/S",
+  "MU01EM01": "PK",
   "MU01EM02": "PC/S",
   "MU01EM03": "PC/S",
   "MU01EM04": "PK",

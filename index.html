@@ -7,6 +7,10 @@
       content="viewport-fit=cover, width=device-width, initial-scale=1.0"
     />
     <title>SBIC Consignment Webapp - Food And Beverages</title>
+    <!-- $GCP_ENV substituted at container startup by docker-entrypoint.sh (same
+         envsubst mechanism as nginx.conf's $VITE_API_BASE_URL) — blank in local
+         dev, where the app falls back to a "LOCAL" label instead. -->
+    <meta name="app-env" content="$GCP_ENV" />
     <link rel="icon" type="image/png" href="/logo-main.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

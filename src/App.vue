@@ -1,6 +1,7 @@
 <template>
   <ion-app>
     <ion-router-outlet />
+    <AppFooter />
   </ion-app>
 </template>
 
@@ -8,6 +9,7 @@
 import { watch } from 'vue';
 import { IonApp, IonRouterOutlet, toastController } from '@ionic/vue';
 import { closeOutline } from 'ionicons/icons';
+import AppFooter from '@/components/AppFooter.vue';
 import { useNetworkStatus } from '@/composables/useNetworkStatus';
 import { useSessionStore } from '@/stores/session.store';
 import { useSettingsStore } from '@/stores/settings.store';

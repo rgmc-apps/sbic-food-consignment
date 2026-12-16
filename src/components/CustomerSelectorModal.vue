@@ -71,8 +71,7 @@ import type { Customer, Page } from '@/types';
 
 const authStore = useAuthStore();
 const PAGE_SIZE = 25;
-// Only customers tied to this BC Location Code are selectable here — business request.
-const ALLOWED_LOCATION_CODE = 'SB03';
+// Only chain=true customers are selectable here — business request.
 
 // Data goes back to the caller via modalController.dismiss(data, role) — see
 // the equivalent comment in ItemSelectorModal.vue for why emit() cannot work
@@ -100,10 +99,10 @@ const pagerLabel = computed(() => {
 // customers until the term narrowed enough to fit that window.
 function filterCatalog(catalog: Customer[], search: string, limit: number, off: number): Page<Customer> {
   const term = search.trim().toLowerCase();
-  const byLocation = catalog.filter((c) => c.locationCode === ALLOWED_LOCATION_CODE);
+  const byChain = catalog.filter((c) => c.chain === true);
   const filtered = term
-    ? byLocation.filter((c) => c.displayName.toLowerCase().includes(term) || c.number.toLowerCase().includes(term))
-    : byLocation;
+    ? byChain.filter((c) => c.displayName.toLowerCase().includes(term) || c.number.toLowerCase().includes(term))
+    : byChain;
   return { value: filtered.slice(off, off + limit), total: filtered.length, limit, offset: off };
 }
 
@@ -120,11 +119,11 @@ async function fetchCustomers(): Promise<void> {
     } else {
       // shortcut: the catalog cache isn't warm yet (narrow window right after
       // login) — this live page is server-paginated/searched before the
-      // locationCode filter below runs, so `total`/the pager label can read a
-      // little high here. Upgrade to a backend locationCode param if this
+      // chain filter below runs, so `total`/the pager label can read a
+      // little high here. Upgrade to a backend chain param if this
       // fallback path turns out to be hit often in practice.
       const raw = await ApiService.getCustomers({ search: searchTerm.value.trim(), limit: PAGE_SIZE, offset: offset.value });
-      page = { ...raw, value: raw.value.filter((c) => c.locationCode === ALLOWED_LOCATION_CODE) };
+      page = { ...raw, value: raw.value.filter((c) => c.chain === true) };
     }
     if (t !== token) return;
     customers.value = page.value;

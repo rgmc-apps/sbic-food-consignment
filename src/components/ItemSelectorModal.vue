@@ -293,7 +293,6 @@ import { formatDate, formatCurrency, isExpiringSoon, addShelfLifeMonths } from '
 import { describeCameraError, watchCameraPermission, reportCameraError } from '@/composables/useCameraTroubleshoot';
 import { useErrorReporter } from '@/composables/useErrorReporter';
 import type { Item, ItemLot, ItemUnitOfMeasure, Page } from '@/types';
-import { ITEM_DEFAULT_UOM } from '@/data/itemDefaultUom';
 
 const props = defineProps<{ startInScanner?: boolean }>();
 
@@ -762,9 +761,18 @@ async function pickItem(item: Item, preferredUomCode?: string): Promise<void> {
     // of the three points (item selection, adding to the order, submitting
     // the order) where lot availability is re-verified against BC, so a
     // second concurrent user's already-committed order is reflected here.
-    const [lotsPage, uomList] = await Promise.all([
+    const priorLine = [...sessionStore.lines].reverse().find((l) => l.itemNumber === item.number);
+    // Only need the Item Reference lookup below when nothing else will
+    // already decide the UOM (a scanned barcode or a retained prior-line
+    // value take priority over it regardless).
+    const needsDesignatedLookup = !preferredUomCode && !priorLine;
+    const [lotsPage, uomList, refs] = await Promise.all([
       ApiService.getItemLots(item.number, { limit: LOTS_FETCH_LIMIT, locationCode: sessionStore.currentSession?.customer?.locationCode }),
       ApiService.getItemUnitsOfMeasure(item.number),
+      // Same Item Reference table (5777) lookup the barcode scanner uses —
+      // fed the item's own number here since a manually-picked item has no
+      // scanned code to look up by.
+      needsDesignatedLookup ? ApiService.getItemReferences(item.number).catch(() => []) : Promise.resolve([]),
     ]);
     lots.value = lotsPage.value;
     uomOptions.value = uomList;
@@ -777,15 +785,15 @@ async function pickItem(item: Item, preferredUomCode?: string): Promise<void> {
     // whatever UOM the user picked for it then (e.g. they're scanning a
     // second lot of the same case-packed item) — otherwise every re-scan
     // would silently reset back to the item's base UOM.
-    const priorLine = [...sessionStore.lines].reverse().find((l) => l.itemNumber === item.number);
     const retained = priorLine && uomList.some((u) => u.code === priorLine.unitOfMeasureCode)
       ? priorLine.unitOfMeasureCode
       : undefined;
-    // Absent a barcode- or order-specific override, default to the UOM the
-    // business has designated for this item (BC UOM 12022026.xlsx), falling
-    // back to "Piece" (PCS) — most items are sold/counted by the piece on
-    // this screen — then the item's base UOM, for any item not in that list.
-    const designated = ITEM_DEFAULT_UOM[item.number];
+    // Absent a barcode- or order-specific override, default to the UOM on
+    // this item's own Item Reference entry, falling back to "Piece" (PCS) —
+    // most items are sold/counted by the piece on this screen — then the
+    // item's base UOM, for any item with no matching reference.
+    const designatedRef = refs.find((r) => r.referenceType === 'Bar Code') ?? refs[0];
+    const designated = designatedRef?.unitOfMeasure;
     const designatedUom = designated && uomList.some((u) => u.code === designated) ? designated : undefined;
     const pcsUom = uomList.find((u) => u.code.toUpperCase() === 'PCS' || u.description?.toUpperCase() === 'PIECE');
     unitOfMeasureCode.value = preferred || retained || designatedUom || pcsUom?.code || item.baseUnitOfMeasureCode || uomList[0]?.code || '';
